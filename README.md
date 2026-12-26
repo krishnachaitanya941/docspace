@@ -17,7 +17,7 @@ $env:JWT_SECRET_KEY = (.\.venv\Scripts\python.exe -c "import secrets; print(secr
 .\.venv\Scripts\python.exe run.py
 ```
 
-The API listens at `http://127.0.0.1:5000`. Startup and seeding create tables automatically. The default database is `backend/instance/docspace.sqlite`. The PowerShell variable lasts for the terminal session. Reuse the same value to retain existing sessions across server restarts.
+The API listens at `http://127.0.0.1:5000`. Startup and seeding create tables automatically. Leave `DATABASE_URL` unset for local SQLite at `backend/instance/docspace.sqlite`. The signing secret lasts for the PowerShell session. Reuse the same value to retain existing sessions across server restarts.
 
 **Terminal 2 — Web**
 
@@ -49,13 +49,14 @@ In the editor, use Ctrl/Cmd+B, I and U for marks, Ctrl/Cmd+Z for undo, and Ctrl/
 
 ## Stack and architecture
 
-React, TypeScript, Vite, Tailwind CSS, React Router, Tiptap and Lucide power the frontend. Flask, Flask-SQLAlchemy, SQLite, Flask-JWT-Extended and Werkzeug power the API. Flask verifies document access on each request, validates saves against the current version and sanitizes document HTML. The editor debounces and serializes writes. See [Architecture](ARCHITECTURE.md) and [Engineering decisions](DECISIONS.md).
+React, TypeScript, Vite, Tailwind CSS, React Router, Tiptap and Lucide power the frontend. The API uses Flask, SQLAlchemy, Flask-JWT-Extended and Werkzeug, with SQLite locally and PostgreSQL through psycopg on Render. Flask verifies document access on each request, validates saves against the current version and sanitizes document HTML. The editor debounces and serializes writes. See [Architecture](ARCHITECTURE.md) and [Engineering decisions](DECISIONS.md).
 
 ## Environment
 
 | Variable | Where | Purpose |
 | --- | --- | --- |
-| `DATABASE_PATH` | API | SQLite file path. Set an absolute path for a persistent disk. |
+| `DATABASE_URL` | API | Secret PostgreSQL connection URL. Required in production. Takes precedence over `DATABASE_PATH`. Both `postgres://` and `postgresql://` select psycopg. |
+| `DATABASE_PATH` | API | Optional local SQLite file path when `DATABASE_URL` is unset. Defaults to `backend/instance/docspace.sqlite`. |
 | `JWT_SECRET_KEY` | API | Stable random signing secret. Required in production and at least 32 characters. Local startup generates a process-local value when omitted. |
 | `DOCSPACE_ENV` | API | Set to `production` to require the secret and use an empty default CORS allowlist. |
 | `CORS_ORIGINS` | API | Comma-separated allowed frontend origins with scheme and without a trailing slash. Defaults to both local Vite origins in development. |
@@ -100,18 +101,37 @@ Pop-Location
 
 See [Assessment readiness](ASSESSMENT_READINESS.md) for the verification record.
 
-## Deploy on Render
+## Deploy for free with Render and Neon
 
-The [Blueprint](render.yaml) describes a Python web service with a paid persistent disk and a static Vite frontend with a route rewrite. Connect your source repository to Render and use **New → Blueprint**, or create the two services with the settings in the Blueprint.
+The [Blueprint](render.yaml) provisions a Render Free Python web service and a free static Vite frontend. Neon Free PostgreSQL holds the data across Render restarts. Existing SQLite data stays in the local file. Moving existing rows to Neon is a separate migration.
 
-1. Create the backend with root directory `backend`. Build with `pip install -r requirements.txt` and start with `gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 run:app`. Use `/api/health` for health checks. Keep one instance for SQLite and the in-process auth rate limiter.
-2. Mount a paid persistent disk at `/var/data`. Set `DATABASE_PATH=/var/data/docspace.sqlite` and `DOCSPACE_ENV=production`. The Blueprint generates `JWT_SECRET_KEY`. If configuring manually, use a strong random value from your secret manager. Only files under the disk mount persist across deploys.
-3. Create the static site with root directory `frontend`, build command `npm ci && npm run build`, and publish directory `dist`. Rewrite `/*` to `/index.html` so editor URLs load on refresh.
-4. Once Render assigns the public URLs, set the frontend’s `VITE_API_BASE_URL` to the API origin and the backend’s `CORS_ORIGINS` to the frontend origin. Redeploy both services after setting the actual origins. A Blueprint can use temporary values for the prompted origins during creation, then replace them in each service’s Environment page.
-5. If deploying an isolated assessment demo, run `python seed.py` from the backend root in the Render Shell after the persistent disk is mounted. The demo passwords are public. Use private test credentials for production data.
-6. Visit `/api/health` on the backend, then verify login, an editor-page refresh, and a save across a service restart using the actual deployment.
+1. Create a **Free** project in the Neon Console. In **Connect**, select a database and a role that can create tables. Copy the connection URL with its TLS options intact. The direct URL is sufficient for this single-worker service. [Neon connection guide](https://neon.com/docs/connect/connect-from-any-app)
+2. Push the repository to your Git host and connect it in Render under **New → Blueprint**. Enter the Neon URL as the backend’s secret `DATABASE_URL`. The Blueprint sets `DOCSPACE_ENV=production`, generates `JWT_SECRET_KEY`, and uses `/api/health` to check the API and database connection. The application creates tables at startup. [Render Blueprint reference](https://render.com/docs/blueprint-spec)
+3. Set the backend’s `CORS_ORIGINS` to the exact HTTPS origin of the Render static site and the frontend’s `VITE_API_BASE_URL` to the exact HTTPS origin of the API, without `/api`. If Render has yet to assign the URLs during Blueprint creation, use placeholder origins such as `https://web.example.invalid` and `https://api.example.invalid`. Replace them in each service’s Environment settings, then redeploy both. The frontend reads its API origin at build time.
+4. Visit the backend’s `/api/health` and wait for `{"status":"ok"}`. Open the static site, register, create a document and refresh the editor URL. To check durability on your deployment, restart the API and reopen the document.
 
-Render hosting and the mounted disk have yet to be exercised. [Render Flask guide](https://render.com/docs/deploy-flask) · [Persistent disks](https://render.com/docs/disks) · [Blueprint reference](https://render.com/docs/blueprint-spec)
+### Optional demo accounts on Neon
+
+For an isolated assessment demo, run the existing seed script locally against the same Neon URL. The demo credentials are public. Use a dedicated PowerShell session after installing the backend requirements. Render Free web services lack shell access. [Render Free limitations](https://render.com/docs/free)
+
+```powershell
+Set-Location backend
+$neonUrl = Read-Host 'Neon connection URL' -AsSecureString
+$env:DATABASE_URL = [pscredential]::new('neon', $neonUrl).GetNetworkCredential().Password
+try {
+    .\.venv\Scripts\python.exe seed.py
+} finally {
+    Remove-Item Env:\DATABASE_URL
+    $neonUrl.Dispose()
+}
+```
+
+### Free-tier behavior
+
+- Render spins the API down after 15 minutes without inbound traffic. It can take about a minute to wake, so the first request from the app can time out. Open the API’s `/api/health`, wait for it to respond, then retry in the app. Render Free also limits instance hours, bandwidth and build usage. Its filesystem is temporary. [Render Free limits](https://render.com/docs/free)
+- Neon Free can suspend compute after five minutes of inactivity. The next database connection wakes it and may add latency. Compute, storage and transfer have free allowances. Document history stores full snapshots, so monitor storage and transfer if you use the demo heavily. [Neon Free plan limits](https://neon.com/docs/introduction/plans)
+
+See the [verification record](ASSESSMENT_READINESS.md) for the SQLite and PostgreSQL configuration checks.
 
 ## Known limitations
 

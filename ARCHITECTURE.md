@@ -2,7 +2,7 @@
 
 ## Request flow
 
-React Router handles authenticated workspace and editor views. The client calls the Flask JSON API through `frontend/src/api.ts`. Flask uses an app factory for deployment and test configuration. Auth, documents, and history each have a route module. SQLite stores current documents and their permissions, snapshots and actions.
+React Router handles authenticated workspace and editor views. The client calls the Flask JSON API through `frontend/src/api.ts`. Flask uses an app factory for deployment and test configuration. Auth, documents, and history each have a route module. The same SQLAlchemy models store documents, permissions, snapshots and actions in local SQLite or hosted PostgreSQL.
 
 ## Database
 
@@ -13,11 +13,11 @@ React Router handles authenticated workspace and editor views. The client calls 
 - `document_activity` records an actor, optional recipient, event and timestamp. It covers creation, updates, restores, shares, permission changes and revocation. Owners see document-wide actions. Other current readers see document actions and access changes involving themselves. The query returns the latest 100 visible entries.
 - `revoked_token` contains logged-out token IDs and expiry times. Logout removes expired revocations.
 
-SQLite foreign keys are enabled per connection. WAL and a busy timeout support short concurrent operations from Gunicorn threads. A configured database path groups the database and SQLite’s sidecar files on the persistent disk.
+SQLite foreign keys are enabled per connection. WAL and a busy timeout support short concurrent operations. On Render Free, `DATABASE_URL` selects PostgreSQL through psycopg. SQLAlchemy checks pooled connections before reuse. Both databases use the same table initialization and seed script.
 
 ## Authentication and permissions
 
-Werkzeug hashes passwords with its scrypt default. The API issues seven-day JWTs with string user IDs. The frontend stores the token locally, verifies it on app startup and sends it in the Authorization header. Logout revokes the token in SQLite. Register and login have per-address process-local limits. Through a verified reverse proxy, `TRUST_PROXY` can forward the client address. Deploy with one worker to keep a single rate-limit bucket for each client address.
+Werkzeug hashes passwords with its scrypt default. The API issues seven-day JWTs with string user IDs. The frontend stores the token locally, verifies it on app startup and sends it in the Authorization header. Logout revokes the token in the database. Register and login have per-address process-local limits. Through a verified reverse proxy, `TRUST_PROXY` can forward the client address. Deploy with one worker to keep a single rate-limit bucket for each client address.
 
 A document read resolves the current account to Owner, Editor or Viewer. Only owners delete and manage shares. Owners and editors write and restore. All current readers can see document history and export. Nonmembers receive an unavailable response. The atomic update checks the expected version and current write permission in SQL, so revocation or a competing save cannot slip between the initial read and the write.
 

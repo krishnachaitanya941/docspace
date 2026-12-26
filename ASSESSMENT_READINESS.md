@@ -2,7 +2,7 @@
 
 ## Local results
 
-The Flask API suite passed **30 tests with zero failures** on Python 3.11.9. The TypeScript and Vite production build succeeded on Node.js 24.11.1. The Chrome browser journey passed against the production bundle using a temporary SQLite database. It exercised separate owner and collaborator sessions, including a 390 px mobile viewport for the collaborator.
+The Flask suite passed **37 tests with zero failures** on Python 3.11.9. The TypeScript and Vite production build succeeded on Node.js 24.11.1. The Chrome browser journey passed against the production bundle using a temporary SQLite database. It exercised separate owner and collaborator sessions, including a 390 px mobile viewport for the collaborator.
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
@@ -16,9 +16,11 @@ The Flask API suite passed **30 tests with zero failures** on Python 3.11.9. The
 | Search, document views and responsive layout | Implemented and verified | Chrome verified owned and shared documents, title filtering, and the collaborator paths at mobile width. Recent uses the same sorted API collection. |
 | Version history and activity | Implemented and verified | Chrome previewed and restored a prior version, and displayed revocation activity. API tests checked preservation of history, restore permission, and collaborator activity visibility. |
 | HTML and Markdown export | Implemented and verified | Chrome downloaded both formats. API tests verified formatted content and reader authorization. |
-| SQLite persistence | Implemented and verified | A test opened two independent Flask app instances using the same configured file and retrieved the saved document. The mounted Render disk remains unverified. |
+| SQLite persistence | Implemented and verified | The default file-backed setup passed, and a test opened two independent Flask app instances using the same configured file and retrieved the saved document. |
+| PostgreSQL configuration | Implemented and verified | Tests constructed the psycopg engine for current, legacy and driver-qualified URLs, checked TLS option preservation, and verified that production requires a database URL. |
+| Live PostgreSQL initialization and seeding | Implemented but not fully verified | Startup and seeding use the shared SQLAlchemy models. The PostgreSQL tests construct an engine without connecting. Live PostgreSQL and Neon verification remain pending. |
 | Auth limits, rich-text sanitation and allowed origins | Implemented and verified | API checks covered login rate throttling, removal of unsupported markup, origin allowlisting and the no-store header. |
-| Render configuration | Implemented but not fully verified | The Blueprint parsed locally. The build and API startup were exercised locally. Gunicorn on Render, the actual cross-origin deployment, and a mounted disk restart await a live deployment. |
+| Render configuration | Implemented but not fully verified | The Blueprint passed validation against Render’s published schema. The backend uses the Free plan, and the frontend is a static site. API startup and durability on the hosted services await a live deployment. |
 | Live deployment, Drive folder and recorded walkthrough | Not implemented | The repository contains deployment instructions, submission placeholders, and a walkthrough script. |
 
 ## API test record
@@ -30,6 +32,7 @@ All cases below passed.
 - **History and export (5)** — editor restore with history retained, activity visibility, both export formats and export permissions, idempotent save replay, and document ID stability after deletion.
 - **Setup (2)** — repeated demo seeding and CORS/cache configuration.
 - **Sharing (5)** — share and list, Viewer restriction, Editor permission, permission update and revocation, and invalid shares.
+- **Database configuration (7)** — three PostgreSQL URL schemes, default local SQLite, isolated SQLite test overrides, missing production URL and invalid URL handling.
 
 ## Remaining assessment checks
 

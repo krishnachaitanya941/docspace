@@ -10,7 +10,8 @@ from flask_jwt_extended import JWTManager
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from sqlalchemy import event
-from sqlalchemy.engine import Engine, URL
+from sqlalchemy.engine import Engine, URL, make_url
+from sqlalchemy.exc import ArgumentError
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -32,6 +33,30 @@ def token_revoked(_, payload):
     return db.session.get(RevokedToken, payload["jti"]) is not None
 
 
+def configure_database(app, production):
+    if "SQLALCHEMY_DATABASE_URI" in app.config:
+        return
+
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if database_url:
+        scheme, _, address = database_url.partition("://")
+        if scheme not in {"postgres", "postgresql", "postgresql+psycopg"}:
+            raise RuntimeError("DATABASE_URL must be a PostgreSQL connection URL.")
+        try:
+            url = make_url(f"postgresql+psycopg://{address}")
+        except (ArgumentError, ValueError):
+            raise RuntimeError("DATABASE_URL is not a valid PostgreSQL connection URL.") from None
+        app.config["SQLALCHEMY_DATABASE_URI"] = url
+        app.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {}).setdefault("pool_pre_ping", True)
+        return
+
+    if production:
+        raise RuntimeError("Set DATABASE_URL to a PostgreSQL connection URL in production.")
+    path = Path(os.getenv("DATABASE_PATH", Path(app.instance_path) / "docspace.sqlite")).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    app.config["SQLALCHEMY_DATABASE_URI"] = URL.create("sqlite", database=str(path))
+
+
 def create_app(overrides=None):
     app = Flask(__name__)
     production = os.getenv("DOCSPACE_ENV") == "production"
@@ -39,16 +64,13 @@ def create_app(overrides=None):
     if production and (not secret or len(secret) < 32):
         raise RuntimeError("Set JWT_SECRET_KEY to a random secret of at least 32 characters.")
 
-    path = Path(os.getenv("DATABASE_PATH", Path(app.instance_path) / "docspace.sqlite")).resolve()
     app.config.from_mapping(
-        SQLALCHEMY_DATABASE_URI=URL.create("sqlite", database=str(path)),
         JWT_SECRET_KEY=secret or secrets.token_hex(32),
         JWT_ACCESS_TOKEN_EXPIRES=timedelta(days=7),
         MAX_CONTENT_LENGTH=24 * 1024 * 1024,
     )
     app.config.update(overrides or {})
-    if not overrides or "SQLALCHEMY_DATABASE_URI" not in overrides:
-        path.parent.mkdir(parents=True, exist_ok=True)
+    configure_database(app, production)
     if os.getenv("TRUST_PROXY") == "1":
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 

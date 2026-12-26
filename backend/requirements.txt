@@ -7,3 +7,4 @@ nh3==0.3.5
 markdown-it-py==4.0.0
 markdownify==1.2.2
 gunicorn==25.3.0
+psycopg[binary]==3.3.11

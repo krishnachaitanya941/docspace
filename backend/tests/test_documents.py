@@ -75,6 +75,8 @@ def test_import_validation(client, accounts, name, content, status):
 
 
 def test_database_survives_reopen(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("DOCSPACE_ENV", raising=False)
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "data" / "docspace.sqlite"))
     monkeypatch.setenv("JWT_SECRET_KEY", "local-test-secret-for-two-app-instances")
     config = {"TESTING": True, "RATELIMIT_ENABLED": False}
