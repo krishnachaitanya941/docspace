@@ -1,0 +1,10 @@
+# Engineering decisions
+
+| Decision | Context | Chosen approach | Alternatives considered | Reason |
+| --- | --- | --- | --- | --- |
+| Adopt Tiptap | The editor needs stable rich-text input and keyboard editing. | Use StarterKit and a small React toolbar. | Native contenteditable with handwritten commands, or a full editor suite. | Tiptap handles transactions, selection and undo while leaving layout and actions in React. |
+| Use SQLite | The assessment needs deployable, durable storage on one instance. | Store data with SQLAlchemy in one SQLite file and use a persistent Render disk. | PostgreSQL, or browser-only storage. | SQLite supports constraints and atomic writes without provisioning a second service. PostgreSQL would be appropriate for multi-instance writes. |
+| Use Flask | Routes need clear permissions and meaningful integration tests. | Use an app factory, route blueprints and Flask’s test client. | Django or a single module. | The framework fits a compact API and the factory makes test and deployment configuration explicit. |
+| Serialize autosave | Keystroke requests waste work, and overlapping saves can reorder responses. | Debounce one pending draft, send one request at a time and check the server version atomically. | Per-keystroke writes, last-write-wins, or operation synchronization. | This keeps writes predictable and makes conflicts recoverable within the assessment scope. |
+| Check access on the API | Collaborators can change roles while an editor is open. | Look up current roles on every document route and repeat the write check in the atomic update. | Client-only gating, or storing document permissions in JWT claims. | Database changes take effect on subsequent requests without reissuing tokens. |
+| Keep collaboration scoped | The schedule favors reliable document workflows, import and access control. | Implement shared access, activity and saved snapshots. | Live cursors, comments, rich office import, and CRDT co-editing. | The chosen scope supports a verifiable reviewer workflow with one service and no synchronization infrastructure. |
